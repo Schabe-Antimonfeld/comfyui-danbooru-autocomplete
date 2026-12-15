@@ -1,8 +1,28 @@
 import csv
 import os
+from functools import lru_cache
 from typing import List, Tuple
 
 TagTuple = Tuple[str, str, int, int]
+
+
+@lru_cache(maxsize=1)
+def load_translations(data_path: str) -> dict[str, str]:
+    """Load Chinese translations from CSV files, cached until restart."""
+    translations: dict[str, str] = {}
+    if not os.path.isdir(data_path):
+        return translations
+
+    for name in sorted(os.listdir(data_path)):
+        if not name.endswith(".csv"):
+            continue
+        with open(os.path.join(data_path, name), encoding="utf-8-sig") as file:
+            for row in csv.DictReader(file):
+                raw = (row.get("raw") or "").strip().lower()
+                chinese = (row.get("zh") or "").strip()
+                if raw and chinese:
+                    translations[raw] = chinese
+    return translations
 
 
 def to_display(name: str) -> str:
@@ -54,7 +74,7 @@ def load_csv(file_path: str) -> List[TagTuple]:
     @return: 加载的tag列表，每个元素为(raw, display, category, count)的元组
     """
     tags: List[TagTuple] = []
-    with open(file_path, "r", encoding="utf-8") as file:
+    with open(file_path, "r", encoding="utf-8-sig") as file:
         reader = csv.DictReader(file)
         for row in reader:
             raw = row.get("raw", "").strip()

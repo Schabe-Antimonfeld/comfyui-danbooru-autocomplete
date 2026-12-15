@@ -81,8 +81,10 @@
 
 .dac-tag {
   flex: 1;
+  min-width: 0;
   color: #dde;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   overflow: hidden;
   text-overflow: ellipsis;
 }

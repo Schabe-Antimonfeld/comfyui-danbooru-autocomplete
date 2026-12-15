@@ -1,10 +1,11 @@
 import os
+import re
 from importlib import import_module
 
 import server  # type: ignore
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from .loader import load_tags, to_display
+from .loader import load_tags, load_translations, to_display
 from .search import search_tags
 
 _PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -61,7 +62,10 @@ def _build_socks_connector(proxy_url: str):
     return module.ProxyConnector.from_url(proxy_url)
 
 
-def _normalize_online_tags(items: list[dict]) -> list[dict[str, int | str]]:
+def _normalize_online_tags(
+    items: list[dict],
+    translations: dict[str, str] | None = None,
+) -> list[dict[str, int | str]]:
     normalized: list[dict[str, int | str]] = []
     for item in items:
         raw = str(item.get("name", "") or "")
@@ -75,6 +79,11 @@ def _normalize_online_tags(items: list[dict]) -> list[dict[str, int | str]]:
                 "category": int(item.get("category", 0) or 0),
             }
         )
+    if translations:
+        for item in normalized:
+            chinese = translations.get(item["raw"].lower(), "")
+            if chinese:
+                item["zh"] = chinese
     return normalized
 
 
@@ -92,7 +101,7 @@ async def get_tags(request: web.Request) -> web.Response:
     except ValueError:
         limit = 20
 
-    if len(query) < 2:
+    if len(query) < 2 and not re.search(r"[\u3400-\u9fff]", query):
         return web.json_response([])
 
     tags = load_tags(_DATA_PATH)
@@ -103,7 +112,9 @@ async def get_tags(request: web.Request) -> web.Response:
             text='{"error":"Tags file not found."}',
         )
 
-    return web.json_response(search_tags(tags, query, limit))
+    return web.json_response(
+        search_tags(tags, query, limit, load_translations(_DATA_PATH))
+    )
 
 
 @server.PromptServer.instance.routes.get("/danbooru-autocomplete/online-tags")
@@ -114,6 +125,9 @@ async def get_online_tags(request: web.Request) -> web.Response:
         limit = max(1, min(50, int(request.rel_url.query.get("limit", 20))))
     except ValueError:
         limit = 20
+
+    if re.search(r"[\u3400-\u9fff]", query):
+        return await get_tags(request)
 
     if len(query) < 2:
         return web.json_response([])
@@ -130,6 +144,10 @@ async def get_online_tags(request: web.Request) -> web.Response:
     proxy_url = proxy_settings.get("proxy", "")
     proxy_debug = _proxy_debug(proxy_settings)
     timeout = ClientTimeout(total=8)
+    username = request.rel_url.query.get("username", "").strip()
+    if username and not username.isprintable():
+        return web.json_response({"error": "Invalid Danbooru username"}, status=400)
+    headers = {"User-Agent": f"Danbooru user {username}"} if username else {}
 
     try:
         if proxy_mode == "socks5-proxy":
@@ -142,7 +160,9 @@ async def get_online_tags(request: web.Request) -> web.Response:
                     },
                     status=500,
                 )
-            async with ClientSession(timeout=timeout, connector=connector) as session:
+            async with ClientSession(
+                timeout=timeout, connector=connector, headers=headers
+            ) as session:
                 async with session.get(_ONLINE_API, params=params) as response:
                     if response.status != 200:
                         return web.json_response(
@@ -155,7 +175,7 @@ async def get_online_tags(request: web.Request) -> web.Response:
                         )
                     data = await response.json()
         else:
-            async with ClientSession(timeout=timeout) as session:
+            async with ClientSession(timeout=timeout, headers=headers) as session:
                 async with session.get(
                     _ONLINE_API,
                     params=params,
@@ -192,7 +212,7 @@ async def get_online_tags(request: web.Request) -> web.Response:
     if not isinstance(data, list):
         return web.json_response([])
 
-    return web.json_response(_normalize_online_tags(data))
+    return web.json_response(_normalize_online_tags(data, load_translations(_DATA_PATH)))
 
 
 @server.PromptServer.instance.routes.get("/danbooru-autocomplete/status")

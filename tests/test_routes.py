@@ -58,8 +58,10 @@ def import_routes_module():
 
 
 @pytest.fixture()
-def routes():
-    return import_routes_module()
+def routes(monkeypatch, tmp_path):
+    module = import_routes_module()
+    monkeypatch.setattr(module, "_DATA_PATH", str(tmp_path))
+    return module
 
 
 def make_request(query: dict[str, str]):
@@ -196,7 +198,8 @@ def test_get_tags_search(routes, monkeypatch):
 
     called = {}
 
-    def fake_search_tags(given_tags, query, limit):
+    def fake_search_tags(given_tags, query, limit, translations):
+        assert translations == {}
         called["tags"] = given_tags
         called["query"] = query
         called["limit"] = limit
@@ -241,7 +244,7 @@ def test_get_tags_bad_limit(routes, monkeypatch):
         lambda _path: [("blue_archive", "blue archive", 3, 1000)],
     )
 
-    def fake_search_tags(_tags, _query, limit):
+    def fake_search_tags(_tags, _query, limit, _translations):
         called["limit"] = limit
         return []
 
@@ -258,6 +261,44 @@ def test_get_online_tags_short(routes):
 
     assert response.status == 200
     assert response_json(response) == []
+
+
+@pytest.mark.parametrize("query", ["长", "长发", "long"])
+def test_get_tags_translation(routes, tmp_path, query):
+    (tmp_path / "tags.txt").write_text("long_hair,0,200\n", encoding="utf-8")
+    (tmp_path / "translated.csv").write_text(
+        "raw,zh,category,count\nlong_hair,长发,0,100\n",
+        encoding="utf-8",
+    )
+
+    response = asyncio.run(routes.get_tags(make_request({"q": query})))
+
+    assert response_json(response) == [
+        {
+            "tag": "long hair",
+            "raw": "long_hair",
+            "category": 0,
+            "count": 200,
+            "zh": "长发",
+        },
+    ]
+
+
+def test_get_online_tags_chinese(routes, tmp_path, monkeypatch):
+    (tmp_path / "translated.csv").write_text(
+        "raw,zh,category,count\nlong_hair,长发,0,100\n",
+        encoding="utf-8",
+    )
+
+    def fail_session(**_kwargs):
+        raise AssertionError("Chinese searches must not call Danbooru")
+
+    monkeypatch.setattr(routes, "ClientSession", fail_session)
+    response = asyncio.run(routes.get_online_tags(make_request({"q": "长"})))
+
+    assert response.status == 200
+    assert response_json(response)[0]["raw"] == "long_hair"
+    assert response_json(response)[0]["zh"] == "长发"
 
 
 def test_get_online_tags_no_socks(routes, monkeypatch):
@@ -323,6 +364,26 @@ def reset_fake_client_session():
     FakeClientSession.init_kwargs = []
     FakeClientSession.response_status = 200
     FakeClientSession.response_data = []
+
+
+def test_get_online_tags_translation(routes, tmp_path, monkeypatch):
+    reset_fake_client_session()
+    FakeClientSession.response_data = [
+        {"name": "fate_(series)", "post_count": 123, "category": 3},
+        {"name": "unknown_tag", "post_count": 10, "category": 0},
+    ]
+    (tmp_path / "translated.csv").write_text(
+        "raw,zh\nfate_(series),命运系列\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(routes, "ClientSession", FakeClientSession)
+
+    response = asyncio.run(routes.get_online_tags(make_request({"q": "fate"})))
+    items = response_json(response)
+
+    assert items[0]["zh"] == "命运系列"
+    assert items[0]["tag"] == r"fate \(series\)"
+    assert items[0]["count"] == 123
+    assert "zh" not in items[1]
 
 
 def test_get_online_tags_direct(routes, monkeypatch):

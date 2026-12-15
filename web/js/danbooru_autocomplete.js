@@ -15,9 +15,11 @@ const ONLINE_API = "/danbooru-autocomplete/online-tags";
 const LOCAL_API = "/danbooru-autocomplete/tags";
 const ONLINE_FAIL_THRESHOLD = 3;
 const ONLINE_RETRY_MS = 60_000;
+const CHINESE_QUERY = /[\u3400-\u9fff]/;
 
 const SETTING_IDS = {
   enableOnline: "autocomplete.network.enable_online",
+  username: "autocomplete.network.username",
   proxyType: "autocomplete.network.proxy_type",
   proxyHost: "autocomplete.network.proxy_host",
   proxyPort: "autocomplete.network.proxy_port",
@@ -108,7 +110,8 @@ function showDropdown(items, query, source) {
     const color = CATEGORY_COLORS[item.category] ?? "#888";
     const cat   = CATEGORY_NAMES[item.category]  ?? "other";
 
-    const t  = item.tag;
+    const t  = item.tag + (item.zh ? ` (${item.zh})` : "");
+    el.title = t;
     const li = t.toLowerCase().indexOf(lq);
     const hi = li >= 0
       ? `${esc(t.slice(0, li))}<em>${esc(t.slice(li, li + query.length))}</em>${esc(t.slice(li + query.length))}`
@@ -123,14 +126,14 @@ function showDropdown(items, query, source) {
     dd.appendChild(el);
   });
 
-  positionDropdown(dd);
   dd.style.display = "block";
+  positionDropdown(dd);
 }
 
 function positionDropdown(dd) {
   if (!activeTextarea) return;
   const r   = activeTextarea.getBoundingClientRect();
-  const ddH = Math.min(320, results.length * 33 + 36);
+  const ddH = dd.offsetHeight;
   const below = window.innerHeight - r.bottom;
   const top   = below >= ddH || below >= r.top ? r.bottom + 3 : r.top - ddH - 3;
   const left  = Math.max(4, Math.min(r.left, window.innerWidth - 450));
@@ -218,6 +221,7 @@ async function fetchFromDanbooru(query, signal) {
   const params = new URLSearchParams({
     q: query,
     limit: "20",
+    username: (app.ui.settings.getSettingValue(SETTING_IDS.username, "") || "").trim(),
     proxy_type: app.ui.settings.getSettingValue(SETTING_IDS.proxyType, "none"),
     proxy_host: app.ui.settings.getSettingValue(SETTING_IDS.proxyHost, "127.0.0.1"),
     proxy_port: app.ui.settings.getSettingValue(SETTING_IDS.proxyPort, "7890"),
@@ -250,7 +254,7 @@ async function fetchTags(query) {
     SETTING_IDS.enableOnline,
     true
   );
-  if (enableOnline && isOnlineAvailable()) {
+  if (enableOnline && !CHINESE_QUERY.test(query) && isOnlineAvailable()) {
     try {
       const items = await fetchFromDanbooru(query, signal);
       onlineFailCount = 0;
@@ -288,10 +292,11 @@ function getCurrentToken(ta) {
 function onTextareaInput(ta) {
   activeTextarea = ta;
   clearTimeout(debounceTimer);
+  abortCtrl?.abort();
   debounceTimer = setTimeout(async () => {
     if (activeTextarea !== ta) return;
     const token = getCurrentToken(ta);
-    if (token.length < 2) { hideDropdown(); return; }
+    if (token.length < 2 && !CHINESE_QUERY.test(token)) { hideDropdown(); return; }
 
     const dd = getDropdown();
     const existingHdr = dd.querySelector(".dac-header");
@@ -306,7 +311,7 @@ function onTextareaInput(ta) {
 
     try {
       const { items, source } = await fetchTags(token);
-      if (activeTextarea !== ta) return;
+      if (activeTextarea !== ta || getCurrentToken(ta) !== token) return;
       showDropdown(items, token, source);
       if (source === "online" && items.length > 0) {
         showStatus("● Danbooru Live", "online");
@@ -318,6 +323,7 @@ function onTextareaInput(ta) {
 }
 
 function onTextareaKeydown(e) {
+  if (e.isComposing || e.keyCode === 229) return;
   const dd = dropdownEl;
   if (!dd || dd.style.display === "none") return;
 
@@ -362,7 +368,13 @@ function bindTextarea(ta) {
   if (!looksLikePromptTextarea(ta)) return;
   patchedSet.add(ta);
 
-  ta.addEventListener("input",   () => onTextareaInput(ta));
+  ta.addEventListener("input", e => { if (!e.isComposing) onTextareaInput(ta); });
+  ta.addEventListener("compositionstart", () => {
+    clearTimeout(debounceTimer);
+    abortCtrl?.abort();
+    hideDropdown();
+  });
+  ta.addEventListener("compositionend", () => onTextareaInput(ta));
   ta.addEventListener("keydown", onTextareaKeydown, true);
   ta.addEventListener("blur",    () => setTimeout(hideDropdown, 180));
   ta.addEventListener("focus",   () => { activeTextarea = ta; });
@@ -430,6 +442,18 @@ app.registerExtension({
             type: "boolean",
             defaultValue: true,
             category: ["自动补全", "网络", "联网补全"],
+        },
+        {
+            id: SETTING_IDS.username,
+            name: "Danbooru 用户名",
+            type: "text",
+            defaultValue: "",
+            tooltip: "仅用于标识在线请求，请勿填写密码或 API Key。",
+            category: ["自动补全", "网络", "Danbooru 用户名"],
+            onChange() {
+                onlineFailCount = 0;
+                onlineDisabledAt = 0;
+            },
         },
         {
             id: "autocomplete.network.proxy_type",
