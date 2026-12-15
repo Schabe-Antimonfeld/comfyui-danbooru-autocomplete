@@ -71,6 +71,27 @@ def test_load_tags_dir_missing(tmp_path):
     assert load_tags(str(missing_dir)) == []
 
 
+def test_load_translations(tmp_path):
+    (tmp_path / "tags.csv").write_text(
+        "raw,zh,category,count\nlong_hair, 长发 ,0,100\n"
+        "smile,,0,90\n,无标签,0,80\nblush\n",
+        encoding="utf-8-sig",
+    )
+    (tmp_path / "extra.csv").write_text(
+        "raw,zh\nblue_eyes,蓝眼睛\n", encoding="utf-8"
+    )
+    (tmp_path / "tags.txt").write_text("smile,0,90\n", encoding="utf-8")
+
+    assert load_translations(str(tmp_path)) == {
+        "long_hair": "长发",
+        "blue_eyes": "蓝眼睛",
+    }
+    assert load_csv(str(tmp_path / "tags.csv"))[0] == (
+        "long_hair", "long hair", 0, 100,
+    )
+    assert load_translations(str(tmp_path / "missing")) == {}
+
+
 def test_load_tags(tmp_path):
     txt = Path(tmp_path, "a.txt")
     csv = Path(tmp_path, "b.csv")

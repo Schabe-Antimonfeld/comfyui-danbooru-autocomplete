@@ -11,8 +11,9 @@
 
 ## 功能特性
 
-- 🔍 **实时搜索**：输入 2 个字符后自动触发补全
-- 🌐 **在线优先 + 本地降级**：优先使用 Danbooru 在线接口，失败后自动回退本地词库
+- **实时搜索**：英文输入 2 个字符、中文输入 1 个汉字后自动触发补全
+- **中文搜索**：用中文查找英文标签，候选项显示已有译文，选中后只插入英文
+- **联网补全**：英文查询优先使用 Danbooru，失败后自动回退本地词库
 - 🧭 **代理支持**：支持 HTTP / SOCKS5 代理访问在线 Danbooru
 - 🎨 **分类高亮**：不同颜色区分 general / artist / copyright / character / meta 标签
 - 📊 **使用频次**：显示每个 tag 的使用次数（K/M 简写）
@@ -38,7 +39,7 @@ git clone https://github.com/Schabe-Antimonfeld/comfyui-danbooru-autocomplete.gi
 
 ## 使用方式
 
-1. 在 CLIP 文本编码节点的文本框中输入 tag（至少 2 个字符）
+1. 在 CLIP 文本编码节点的文本框中输入 tag（英文至少 2 个字符，中文至少 1 个汉字）
 2. 下拉菜单自动出现，显示匹配的 Danbooru tag
 3. 使用 **↑↓** 方向键或鼠标选择
 4. 按 **Enter** 或 **Tab** 插入选中 tag
@@ -61,7 +62,21 @@ git clone https://github.com/Schabe-Antimonfeld/comfyui-danbooru-autocomplete.gi
 | 🟢 绿色 | Character（角色） |
 | 🔴 红色 | Meta（元数据） |
 
-## 代理配置
+## 中文搜索与翻译
+
+输入 `长发` 可以找到 `long hair (长发)`，按 Tab 后只插入 `long hair`。使用中文输入法时，选字完成后才触发搜索。含汉字的查询只搜索本地词库，显示 `Local` 属于正常行为。英文在线和本地结果都会按原始标签名查找本地译文。
+
+将 UTF-8 编码的中文词库放到 `data/danbooru_zh.csv`，也可以给已有 CSV 增加 `zh` 列。修改词库后重启 ComfyUI。示例格式如下。
+
+```csv
+raw,zh,category,count
+long_hair,长发,0,4350743
+blue_eyes,蓝眼睛,0,1762765
+```
+
+`raw` 保留原始英文标签及下划线。没有译文的标签仍可用英文搜索。插入时插件会将下划线转换为空格，并转义括号。
+
+## 联网与代理配置
 
 在线查询 Danbooru 使用后端接口 `/danbooru-autocomplete/online-tags`。联网开关和代理参数可在 ComfyUI 设置的“自动补全 / 网络”中配置，更改后即时生效。
 
@@ -88,7 +103,7 @@ git clone https://github.com/Schabe-Antimonfeld/comfyui-danbooru-autocomplete.gi
 **Q: 下拉菜单没有出现？**
 - 确认 `data/` 内有合法的`.txt` 或 `.csv` 文件存在(正常情况已经内置，各一份)
 - 打开浏览器控制台查看是否有报错
-- 确认输入了至少 2 个字符
+- 确认英文输入至少 2 个字符，或中文输入至少 1 个汉字
 
 **Q: 如何添加自定义 tag？**  
 在 `data/` 内创建一个新的 `.txt` 或 `.csv` 文件
@@ -96,9 +111,9 @@ txt每行格式：`tag_name,category,count`
 csv需包含`raw`, `category`, `count`三列, 其余随意
 具体格式可参考 `data/` 下的两个文件 [danbooru.txt](./data/danbooru.txt) 与 [danbooru.csv](./data/danbooru.csv)
 
-**Q: 是否支持中文搜索？**  
-Danbooru 标签均为英文，暂时不支持中文搜索。
-以后有计划添加部分翻译与中文搜索功能。
+**Q: 为什么中文搜索没有结果？**
+
+检查本地 CSV 是否包含非空的 `zh` 列，以及 `raw` 是否与英文标签一致。详见[中文搜索与翻译](#中文搜索与翻译)。
 
 **Q: 配了代理但在线搜索仍失败？**
 - 检查 ComfyUI 设置中的代理类型、服务器和端口
