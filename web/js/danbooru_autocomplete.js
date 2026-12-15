@@ -19,6 +19,7 @@ const CHINESE_QUERY = /[\u3400-\u9fff]/;
 
 const SETTING_IDS = {
   enableOnline: "autocomplete.network.enable_online",
+  username: "autocomplete.network.username",
   proxyType: "autocomplete.network.proxy_type",
   proxyHost: "autocomplete.network.proxy_host",
   proxyPort: "autocomplete.network.proxy_port",
@@ -220,6 +221,7 @@ async function fetchFromDanbooru(query, signal) {
   const params = new URLSearchParams({
     q: query,
     limit: "20",
+    username: (app.ui.settings.getSettingValue(SETTING_IDS.username, "") || "").trim(),
     proxy_type: app.ui.settings.getSettingValue(SETTING_IDS.proxyType, "none"),
     proxy_host: app.ui.settings.getSettingValue(SETTING_IDS.proxyHost, "127.0.0.1"),
     proxy_port: app.ui.settings.getSettingValue(SETTING_IDS.proxyPort, "7890"),
@@ -440,6 +442,18 @@ app.registerExtension({
             type: "boolean",
             defaultValue: true,
             category: ["自动补全", "网络", "联网补全"],
+        },
+        {
+            id: SETTING_IDS.username,
+            name: "Danbooru 用户名",
+            type: "text",
+            defaultValue: "",
+            tooltip: "仅用于标识在线请求，请勿填写密码或 API Key。",
+            category: ["自动补全", "网络", "Danbooru 用户名"],
+            onChange() {
+                onlineFailCount = 0;
+                onlineDisabledAt = 0;
+            },
         },
         {
             id: "autocomplete.network.proxy_type",

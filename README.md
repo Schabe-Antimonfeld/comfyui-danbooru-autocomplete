@@ -80,7 +80,13 @@ blue_eyes,蓝眼睛,0,1762765
 
 在线查询 Danbooru 使用后端接口 `/danbooru-autocomplete/online-tags`。联网开关和代理参数可在 ComfyUI 设置的“自动补全 / 网络”中配置，更改后即时生效。
 
-字段说明：
+### 修复联网补全返回 403 后回退本地的问题
+
+如果浏览器能访问 Danbooru，但英文补全总是显示 `Local`，请在 **设置 → 自动补全 → 网络** 中开启“联网补全”，填写自己的 **Danbooru 用户名**，再输入 `blue_eyes` 测试。修改用户名会立即解除失败后的等待状态。
+
+用户名可留空。填写后，插件会将用户名作为查询参数发送给 ComfyUI 后端，后端使用 `Danbooru user <用户名>` 作为请求的 `User-Agent`。这有助于解决部分 403 错误，不提供账号认证。请勿填写密码、Cookie 或 API Key。
+
+### 代理选项
 
 - `proxy_type`：支持 `none(不使用代理)`、`http`、`socks5`、`socks5h`
 - `proxy_host`：代理主机地址，例如 `127.0.0.1`

@@ -144,6 +144,10 @@ async def get_online_tags(request: web.Request) -> web.Response:
     proxy_url = proxy_settings.get("proxy", "")
     proxy_debug = _proxy_debug(proxy_settings)
     timeout = ClientTimeout(total=8)
+    username = request.rel_url.query.get("username", "").strip()
+    if username and not username.isprintable():
+        return web.json_response({"error": "Invalid Danbooru username"}, status=400)
+    headers = {"User-Agent": f"Danbooru user {username}"} if username else {}
 
     try:
         if proxy_mode == "socks5-proxy":
@@ -156,7 +160,9 @@ async def get_online_tags(request: web.Request) -> web.Response:
                     },
                     status=500,
                 )
-            async with ClientSession(timeout=timeout, connector=connector) as session:
+            async with ClientSession(
+                timeout=timeout, connector=connector, headers=headers
+            ) as session:
                 async with session.get(_ONLINE_API, params=params) as response:
                     if response.status != 200:
                         return web.json_response(
@@ -169,7 +175,7 @@ async def get_online_tags(request: web.Request) -> web.Response:
                         )
                     data = await response.json()
         else:
-            async with ClientSession(timeout=timeout) as session:
+            async with ClientSession(timeout=timeout, headers=headers) as session:
                 async with session.get(
                     _ONLINE_API,
                     params=params,
